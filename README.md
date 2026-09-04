@@ -1,100 +1,69 @@
-# Transcriptor de Videos con Whisper
+# Transcriptor local con Whisper
 
-Este script permite transcribir múltiples archivos de video a texto utilizando el modelo Whisper de OpenAI. El script extrae el audio de los videos y genera archivos de texto con las transcripciones.
+Aplicación local en Streamlit para grabar audio desde el micrófono del navegador, transcribirlo con Whisper y guardar audio y texto localmente.
 
-## 🚀 Características
+## Requisitos
 
-- Transcripción de múltiples videos en secuencia
-- Soporte para diferentes modelos de Whisper (tiny, base, small, medium, large)
-- Extracción automática de audio usando FFmpeg
-- Limpieza automática de archivos temporales
-- Manejo de errores robusto
-- Optimizado para transcripción en español
+- Python 3.12 recomendado
+- FFmpeg instalado en el sistema
+- Micrófono permitido en el navegador
 
-## 📋 Requisitos Previos
-
-1. Python 3.7 o superior
-2. FFmpeg instalado en el sistema
-3. Las siguientes bibliotecas de Python:
-   ```bash
-   pip install openai-whisper
-   pip install ffmpeg-python
-   ```
-
-## 🛠️ Instalación
-
-1. Clone o descargue este repositorio
-2. Instale las dependencias:
-   ```bash
-   pip install -r requirements.txt
-   ```
-3. Asegúrese de tener FFmpeg instalado:
-   - En macOS (usando Homebrew):
-     ```bash
-     brew install ffmpeg
-     ```
-   - En Ubuntu/Debian:
-     ```bash
-     sudo apt update && sudo apt install ffmpeg
-     ```
-
-## 📖 Uso
-
-El script se ejecuta desde la línea de comandos con la siguiente sintaxis:
+## Instalación
 
 ```bash
-python app.py video1.mp4 video2.mp4 [--model modelo]
+pip install -r requirements.txt
 ```
 
-### Argumentos
+Instalar FFmpeg si hace falta:
 
-- `videos`: Uno o más archivos de video para transcribir
-- `--model`: (Opcional) El modelo de Whisper a utilizar (por defecto: "small")
-  - Opciones: tiny, base, small, medium, large
-  - A mayor tamaño del modelo, mejor calidad pero más lento
+```bash
+brew install ffmpeg
+```
 
-### Ejemplos
+## Uso
 
-1. Transcribir un solo video usando el modelo pequeño (default):
-   ```bash
-   python app.py video.mp4
-   ```
+```bash
+streamlit run app.py
+```
 
-2. Transcribir múltiples videos usando el modelo base:
-   ```bash
-   python app.py video1.mp4 video2.mp4 video3.mp4 --model base
-   ```
+Flujo:
 
-3. Transcribir usando el modelo grande para mayor precisión:
-   ```bash
-   python app.py conferencia.mp4 --model large
-   ```
+1. Abre la app en el navegador.
+2. Permite el acceso al micrófono.
+3. Graba con el widget nativo `st.audio_input`.
+4. Pulsa `Transcribir`.
+5. La grabación se guarda en local, la transcripción se asocia al mismo ID y el recorder se reinicia para una nueva toma.
+6. Revisa `Mis grabaciones`, reproduce audio anterior, descarga el `.txt` o elimina una entrada.
 
-## 📤 Salida
+## Persistencia
 
-Por cada video procesado, el script:
-1. Extrae el audio a un archivo MP3 temporal
-2. Transcribe el audio usando Whisper
-3. Guarda la transcripción en un archivo .txt con el mismo nombre que el video
-4. Elimina el archivo de audio temporal
+- El audio nuevo se guarda en `recordings/` como `grabacion_YYYYMMDD_HHMMSS_ffffff_<id>.wav`.
+- La transcripción pareja se guarda en `output/` con el mismo stem y extensión `.txt`.
+- La lista de `Mis grabaciones` se reconstruye desde disco, así que sobrevive a reruns y reinicios.
+- Las grabaciones nuevas usan IDs únicos; las transcripciones TXT antiguas existentes en `output/` no se migran ni se borran.
 
-## ⚡ Rendimiento
+## Eliminación
 
-- El tiempo de procesamiento depende del:
-  - Tamaño del video
-  - Modelo de Whisper seleccionado
-  - Capacidad de procesamiento de su computadora
-- Los modelos más grandes son más precisos pero más lentos
-- Recomendación para empezar: usar el modelo "small"
+- El botón `✕` elimina solo la pareja audio+TXT del mismo stem.
+- La app valida el stem antes de borrar, así que no permite borrado arbitrario por path traversal.
+- Si la transcripción falla, el audio queda guardado sin TXT para que puedas reintentar o borrar manualmente desde la lista.
 
-## ❗ Solución de Problemas
+## Salida
 
-Si encuentra errores:
-1. Verifique que FFmpeg está instalado correctamente
-2. Asegúrese de que los videos tienen una pista de audio válida
-3. Intente con un modelo más pequeño si hay problemas de memoria
-4. Verifique que tiene suficiente espacio en disco
+- La descarga usa UTF-8.
 
-## 📄 Licencia
+## Modelos
 
-Este proyecto está bajo la Licencia MIT - vea el archivo LICENSE.md para más detalles
+- `tiny` y `base`: más rápidos, menos precisos.
+- `small`: equilibrio recomendado por defecto.
+- `medium` y `large`: mejor calidad, más lentos y pesados.
+
+## Privacidad
+
+Todo el procesamiento ocurre en tu máquina. El audio no se envía a servicios externos.
+
+## Notas
+
+- FFmpeg sigue siendo necesario por la dependencia de Whisper.
+- Si el navegador bloquea el micrófono, revisa los permisos del sitio.
+- `st.audio_input` se reinicia cambiando la key interna del widget después de guardar la grabación.

@@ -1,78 +1,139 @@
-import whisper
-import ffmpeg
-import argparse  # <-- Para leer parámetros de la terminal
-from pathlib import Path  # <-- Para manejar rutas de archivos de forma moderna
+from __future__ import annotations
 
-def transcribe_video(video_path_str: str, model):
-    """
-    Extrae el audio de un video, lo transcribe y guarda el resultado.
-    """
-    print(f"--- Iniciando procesamiento para: {video_path_str} ---")
-    
-    video_path = Path(video_path_str)
-    
-    # 1. Verificar si el archivo de video existe
-    if not video_path.is_file():
-        print(f"❌ Error: El archivo '{video_path_str}' no fue encontrado.")
-        return # Salta al siguiente video
+import streamlit as st
 
-    # 2. Definir nombres para los archivos de salida
-    # El archivo de audio y de texto tendrán el mismo nombre que el video, pero con otra extensión.
-    audio_output_path = video_path.with_suffix(".mp3")
-    transcription_output_path = video_path.with_suffix(".txt")
+from file_manager import (
+    bytes_from_audio_input,
+    delete_recording,
+    list_recordings,
+    save_recording_audio,
+    save_transcription,
+    temporary_audio_file,
+)
+from transcriber import load_model, transcribe_audio
 
-    # 3. Extraer el audio del video
-    print(f"🔊 Extrayendo audio...")
-    try:
-        (
-            ffmpeg
-            .input(str(video_path))
-            .output(str(audio_output_path), acodec='libmp3lame')
-            .run(overwrite_output=True, quiet=True) # quiet=True para no saturar la consola
-        )
-        print(f"👍 Audio guardado en: {audio_output_path}")
-    except ffmpeg.Error as e:
-        print(f"❌ Error al extraer el audio de '{video_path_str}':")
-        print(e.stderr.decode())
-        return
 
-    # 4. Transcribir el audio extraído
-    print("✍️  Transcribiendo audio... (esto puede tardar)")
-    try:
-        result = model.transcribe(str(audio_output_path), fp16=False) # fp16=False para mayor compatibilidad
-        
-        # 5. Guardar la transcripción
-        with open(transcription_output_path, "w", encoding="utf-8") as file:
-            file.write(result["text"])
-        print(f"✅ Transcripción guardada en: {transcription_output_path}")
+MODEL_OPTIONS = ["tiny", "base", "small", "medium", "large"]
 
-    except Exception as e:
-        print(f"❌ Error durante la transcripción: {e}")
-    finally:
-        # 6. (Opcional) Limpiar el archivo de audio temporal
-        audio_output_path.unlink()
-        print(f"🗑️  Archivo de audio temporal eliminado: {audio_output_path}")
+
+@st.cache_resource(show_spinner=False)
+def get_model(model_name: str):
+    return load_model(model_name)
+
+
+def init_state() -> None:
+    st.session_state.setdefault("transcription", "")
+    st.session_state.setdefault("saved_path", "")
+    st.session_state.setdefault("audio_bytes", None)
+    st.session_state.setdefault("audio_version", 0)
+    st.session_state.setdefault("last_processed_version", -1)
+    st.session_state.setdefault("recorder_version", 0)
+    st.session_state.setdefault("active_recording_stem", "")
+    st.session_state.setdefault("pending_transcription_error", "")
+
+
+def reset_recorder() -> None:
+    st.session_state.audio_bytes = None
+    st.session_state.audio_version = 0
+    st.session_state.last_processed_version = -1
+    st.session_state.recorder_version += 1
+    st.session_state.active_recording_stem = ""
+
+
+def load_recordings() -> list[dict[str, object]]:
+    return list_recordings()
+
+
+def process_recording(model_name: str) -> None:
+    audio_input = st.session_state.get("audio_input_widget")
+    audio_bytes = bytes_from_audio_input(audio_input)
+    st.session_state.audio_bytes = audio_bytes
+    audio_path = save_recording_audio(audio_bytes)
+    stem = audio_path.stem
+    st.session_state.active_recording_stem = stem
+
+    with temporary_audio_file(audio_bytes) as audio_path:
+        model = get_model(model_name)
+        transcription = transcribe_audio(model, audio_path)
+
+    saved_path = save_transcription(transcription, stem)
+    st.session_state.transcription = transcription
+    st.session_state.saved_path = str(saved_path)
+    st.session_state.last_processed_version = st.session_state.audio_version
+
+
+def main() -> None:
+    st.set_page_config(page_title="Transcriptor Whisper", page_icon="🎙️", layout="centered")
+    init_state()
+
+    st.title("Transcriptor local con Whisper")
+    st.write("Graba desde el micrófono, transcribe en local y guarda el texto como TXT.")
+
+    model_name = st.selectbox("Modelo de Whisper", MODEL_OPTIONS, index=2)
+    st.caption("Modelos pequeños son más rápidos; los grandes suelen ser más precisos.")
+
+    audio_input = st.audio_input("Grabar audio", key=f"audio_input_{st.session_state.recorder_version}")
+    st.session_state.audio_input_widget = audio_input
+
+    if audio_input is not None:
+        if st.session_state.audio_bytes != bytes_from_audio_input(audio_input):
+            st.session_state.audio_version += 1
+        st.audio(audio_input)
+
+    can_transcribe = audio_input is not None and st.session_state.audio_version != st.session_state.last_processed_version
+    if st.button("Transcribir", type="primary", disabled=not can_transcribe):
+        with st.spinner("Transcribiendo audio..."):
+            try:
+                process_recording(model_name)
+                st.success("Transcripción completada")
+                reset_recorder()
+            except Exception as exc:
+                st.error(f"No se pudo transcribir: {exc}")
+
+    if st.session_state.transcription:
+        st.subheader("Transcripción")
+        st.text_area("Texto", st.session_state.transcription, height=240)
+
+        if st.session_state.saved_path:
+            st.write(f"Guardado en: `{st.session_state.saved_path}`")
+            st.download_button(
+                "Descargar TXT",
+                data=st.session_state.transcription.encode("utf-8"),
+                file_name="transcripcion.txt",
+                mime="text/plain; charset=utf-8",
+            )
+
+    st.subheader("Mis grabaciones")
+    recordings = load_recordings()
+    if not recordings:
+        st.caption("Todavía no hay grabaciones guardadas.")
+
+    for recording in recordings:
+        stem = str(recording["stem"])
+        audio_path = recording["audio_path"]
+        transcription = recording["transcription"]
+        columns = st.columns([5, 1])
+        with columns[0]:
+            st.audio(str(audio_path))
+            if transcription is None:
+                st.caption("Transcripción pendiente o fallida.")
+            else:
+                st.text_area("Texto guardado", str(transcription), key=f"saved_{stem}", height=120)
+                st.download_button(
+                    "Descargar TXT",
+                    data=str(transcription).encode("utf-8"),
+                    file_name=f"{stem}.txt",
+                    mime="text/plain; charset=utf-8",
+                    key=f"download_{stem}",
+                )
+        with columns[1]:
+            if st.button("Eliminar", key=f"delete_{stem}"):
+                delete_recording(stem)
+                st.rerun()
 
 
 if __name__ == "__main__":
-    # --- Configuración de Argumentos de la Terminal ---
-    parser = argparse.ArgumentParser(description="Transcribe múltiples archivos de video usando OpenAI Whisper.")
-    parser.add_argument("videos", nargs="+", help="La ruta a uno o más archivos de video para transcribir.")
-    parser.add_argument("--model", default="small", help="El modelo de Whisper a utilizar (e.g., tiny, base, small, medium, large).")
-    
-    args = parser.parse_args()
+    main()
 
-    # --- Cargar el modelo de Whisper (una sola vez) ---
-    print(f"🧠 Cargando el modelo Whisper '{args.model}'... (esto puede tardar la primera vez)")
-    try:
-        whisper_model = whisper.load_model(args.model)
-    except Exception as e:
-        print(f"❌ No se pudo cargar el modelo Whisper: {e}")
-        exit()
-    
-    # --- Procesar cada video en un bucle ---
-    for video_file in args.videos:
-        transcribe_video(video_file, whisper_model)
-        print("\n") # Añadir un espacio para legibilidad entre archivos
-
-    print("✨ ¡Todos los videos han sido procesados! ✨")
+# .venv/bin/streamlit run app.py
+# http://localhost:8501
