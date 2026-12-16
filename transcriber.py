@@ -9,6 +9,10 @@ def load_model(model_name: str):
     return whisper.load_model(model_name)
 
 
-def transcribe_audio(model, audio_path: str | Path, language: str = "es") -> str:
-    result = model.transcribe(str(audio_path), fp16=False, language=language)
+def transcribe_audio(model, audio_path: str | Path, language: str | None = None) -> str:
+    options = {"fp16": False}
+    if language is not None:
+        options["language"] = language
+
+    result = model.transcribe(str(audio_path), **options)
     return (result.get("text") or "").strip()

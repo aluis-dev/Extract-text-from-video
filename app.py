@@ -14,6 +14,11 @@ from transcriber import load_model, transcribe_audio
 
 
 MODEL_OPTIONS = ["tiny", "base", "small", "medium", "large"]
+LANGUAGE_OPTIONS = {
+    "Automático": None,
+    "Español": "es",
+    "English": "en",
+}
 
 
 @st.cache_resource(show_spinner=False)
@@ -44,7 +49,7 @@ def load_recordings() -> list[dict[str, object]]:
     return list_recordings()
 
 
-def process_recording(model_name: str) -> None:
+def process_recording(model_name: str, language: str | None) -> None:
     audio_input = st.session_state.get("audio_input_widget")
     audio_bytes = bytes_from_audio_input(audio_input)
     st.session_state.audio_bytes = audio_bytes
@@ -54,7 +59,7 @@ def process_recording(model_name: str) -> None:
 
     with temporary_audio_file(audio_bytes) as audio_path:
         model = get_model(model_name)
-        transcription = transcribe_audio(model, audio_path)
+        transcription = transcribe_audio(model, audio_path, language)
 
     saved_path = save_transcription(transcription, stem)
     st.session_state.transcription = transcription
@@ -71,6 +76,8 @@ def main() -> None:
 
     model_name = st.selectbox("Modelo de Whisper", MODEL_OPTIONS, index=2)
     st.caption("Modelos pequeños son más rápidos; los grandes suelen ser más precisos.")
+    language_label = st.selectbox("Idioma", list(LANGUAGE_OPTIONS))
+    language = LANGUAGE_OPTIONS[language_label]
 
     audio_input = st.audio_input("Grabar audio", key=f"audio_input_{st.session_state.recorder_version}")
     st.session_state.audio_input_widget = audio_input
@@ -84,7 +91,7 @@ def main() -> None:
     if st.button("Transcribir", type="primary", disabled=not can_transcribe):
         with st.spinner("Transcribiendo audio..."):
             try:
-                process_recording(model_name)
+                process_recording(model_name, language)
                 st.success("Transcripción completada")
                 reset_recorder()
             except Exception as exc:

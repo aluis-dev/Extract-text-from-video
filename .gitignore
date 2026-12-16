@@ -43,3 +43,22 @@ nosetests.xml
 coverage.xml
 *.cover
 .pytest_cache/
+
+# Audio
+*.m4a
+*.mp3
+*.wav
+*.aac
+*.flac
+*.ogg
+*.mov
+
+# Lista de audios ya procesados
+processed.txt
+
+# Watcher de input/
+logs/
+failed.txt
+
+# Vocabulario privado para Whisper
+initial_prompt.txt
